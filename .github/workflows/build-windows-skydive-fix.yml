@@ -1,0 +1,64 @@
+name: "Build Windows x64 (Codex Skydive fix)"
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: "Build cockpit-tools.exe (release)"
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install frontend dependencies
+        run: npm ci --no-audit --no-fund
+
+      # --no-bundle: only the exe is needed, so no installer or updater signing key.
+      - name: Build application
+        shell: bash
+        run: node scripts/tauri.cjs build --no-bundle --target x86_64-pc-windows-msvc
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cockpit-tools-windows-x64
+          path: target/x86_64-pc-windows-msvc/release/cockpit-tools.exe
+          if-no-files-found: error
+
+  test:
+    name: "Test duplicate Codex manifest entries"
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # build.rs embeds dist/, so the frontend must exist before cargo test.
+      - name: Build frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Run test
+        run: cargo test --locked -p cockpit-tools --lib codex_manifest_duplicate_entry_tests

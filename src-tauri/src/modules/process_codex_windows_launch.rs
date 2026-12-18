@@ -90,10 +90,11 @@ fn codex_manifest_app_id(root: &Path, path: &Path, text: &str) -> Option<String>
                         && is_chatgpt_store_gui_exe(&candidate)
                         && !app_id.trim().is_empty()
                     {
-                        if matched.is_some() {
-                            return None;
+                        // Codex 26.1215+ registers App and Skydive on the same ChatGPT.exe;
+                        // the first manifest entry wins, matching the PowerShell probe.
+                        if matched.is_none() {
+                            matched = Some(app_id);
                         }
-                        matched = Some(app_id);
                     }
                 }
             }
@@ -226,7 +227,7 @@ foreach ($pkg in $packages) {{
   }}
   if ($matches.Count -gt 0) {{ break }}
 }}
-if ($matches.Count -gt 1) {{ throw 'Ambiguous registered Codex GUI applications' }}
+if ($matches.Count -gt 1) {{ $matches = @($matches[0]) }}
 if ($matches.Count -eq 1) {{ $payload = $matches[0] | ConvertTo-Json -Compress }} else {{ $payload = 'null' }}
 Write-Output ('{result_prefix}' + $payload)"#,
         exe = escape_powershell_single_quoted(&launch_path.to_string_lossy()),
@@ -742,4 +743,24 @@ fn launch_windows_codex_managed_instance(
     Err(format!("CODEX_START_CONFIRMATION_UNCERTAIN:{}", serde_json::json!({
         "beforePids": before, "reason": last_error
     })))
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod codex_manifest_duplicate_entry_tests {
+    use super::*;
+
+    #[test]
+    fn first_application_wins_when_skydive_shares_chatgpt_exe() {
+        let root = r"C:\Program Files\WindowsApps\OpenAI.Codex_26.1215.4371.0_x64__2p2nqsd0c76g0";
+        let exe = format!(r"{root}\app\ChatGPT.exe");
+        let manifest = r#"<Package><Applications>
+            <Application Id="App" Executable="app/ChatGPT.exe"/>
+            <Application Id="Skydive" Executable="app/ChatGPT.exe"/>
+            <Application Id="CodexCoreCommandRunner" Executable="app/resources/codex-command-runner.exe"/>
+        </Applications></Package>"#;
+        assert_eq!(
+            codex_manifest_app_id(Path::new(root), Path::new(&exe), manifest).as_deref(),
+            Some("App")
+        );
+    }
 }
