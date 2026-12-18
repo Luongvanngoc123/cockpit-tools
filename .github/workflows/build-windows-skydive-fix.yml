@@ -2,6 +2,9 @@ name: "Build Windows x64 (Codex Skydive fix)"
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - "fix/codex-skydive-entry"
 
 permissions:
   contents: read
